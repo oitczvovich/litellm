@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortSessionLogs } from "./utils";
+import { averageOutputTokensPerSecond, sortSessionLogs } from "./utils";
 
 const log = (id: string, startTime: string, endTime: string, request_duration_ms?: number) => ({
   request_id: id,
@@ -40,5 +40,19 @@ describe("sortSessionLogs", () => {
     const input = [...rows];
     sortSessionLogs(input, "duration");
     expect(ids(input)).toEqual(ids(rows));
+  });
+});
+
+describe("averageOutputTokensPerSecond", () => {
+  it("converts milliseconds to seconds without rounding the rate", () => {
+    expect(averageOutputTokensPerSecond(1, 1500)).toBeCloseTo(2 / 3, 6);
+  });
+
+  it.each([0, -1, NaN, Infinity])("omits the rate for a duration of %s ms", (ms) => {
+    expect(averageOutputTokensPerSecond(117, ms)).toBeUndefined();
+  });
+
+  it.each([0, -1, NaN, Infinity])("omits the rate for %s output tokens", (tokens) => {
+    expect(averageOutputTokensPerSecond(tokens, 2500)).toBeUndefined();
   });
 });

@@ -154,20 +154,42 @@ describe("LogDetailContent", () => {
     expect(screen.queryByText("Tags")).not.toBeInTheDocument();
   });
 
-  it("should display Metrics section with tokens and cost", () => {
-    render(
-      <LogDetailContent
-        logEntry={createLogEntry({
-          prompt_tokens: 100,
-          completion_tokens: 50,
-          total_tokens: 150,
-          spend: 0.002,
-        })}
-      />,
-    );
+  it("shows cost and average output tokens per second over the full request, including time to first token", () => {
+    const request = {
+      prompt_tokens: 100,
+      completion_tokens: 117,
+      total_tokens: 217,
+      completionStartTime: "2025-11-14T00:00:00.500Z",
+      endTime: "2025-11-14T00:00:02.500Z",
+      request_duration_ms: 2500,
+      spend: 0.002,
+    };
+    render(<LogDetailContent logEntry={createLogEntry(request)} />);
 
     expect(screen.getByText("Metrics")).toBeInTheDocument();
     expect(screen.getAllByText("$0.00200000").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Avg. Output Rate")).toBeInTheDocument();
+    expect(screen.getByText("46.80 tokens/s")).toBeInTheDocument();
+  });
+
+  it("uses the same elapsed time for duration and output rate when the stored duration is missing", () => {
+    const request = createLogEntry({ request_duration_ms: undefined, endTime: "2025-11-14T00:00:02.000Z" });
+    render(<LogDetailContent logEntry={request} />);
+
+    expect(screen.getByText("2.000 s")).toBeInTheDocument();
+    expect(screen.getByText("2.50 tokens/s")).toBeInTheDocument();
+  });
+
+  it.each([
+    { request_duration_ms: undefined, endTime: "" },
+    { cache_hit: "True" },
+    { call_type: "aretrieve_batch" },
+    { metadata: { status: "failure" } },
+    { status: "Failure" },
+  ])("hides output speed for logs that do not measure a successful generation (%o)", (overrides) => {
+    render(<LogDetailContent logEntry={createLogEntry(overrides)} />);
+
+    expect(screen.queryByText("Avg. Output Rate")).not.toBeInTheDocument();
   });
 
   it("shows reasoning tokens in Metrics when the usage breakout carries them", () => {
@@ -580,6 +602,7 @@ describe("LogDetailContent", () => {
 
     expect(screen.getByText("Prompt Cache Read Tokens")).toBeInTheDocument();
     expect(screen.getByText("34,462")).toBeInTheDocument();
+    expect(screen.getByText("5.00 tokens/s")).toBeInTheDocument();
     expect(screen.getByText("Prompt Cache Creation Tokens")).toBeInTheDocument();
     expect(screen.getByText("83")).toBeInTheDocument();
     expect(screen.getByText("Miss")).toBeInTheDocument();
@@ -611,9 +634,7 @@ describe("LogDetailContent", () => {
     render(<LogDetailContent logEntry={createLogEntry({ cache_hit: "True" })} />);
 
     expect(screen.getByText("Response Cache")).toBeInTheDocument();
-    const infoIcons = screen.getAllByRole("img", { name: /info/i });
-    expect(infoIcons).toHaveLength(1);
-    await user.hover(infoIcons[0]);
+    await user.hover(screen.getByRole("img", { name: "Response Cache info" }));
 
     expect(await screen.findByRole("link", { name: "Docs" })).toHaveAttribute(
       "href",
@@ -636,9 +657,7 @@ describe("LogDetailContent", () => {
     );
 
     expect(screen.getByText("Prompt Cache Read Tokens")).toBeInTheDocument();
-    const infoIcons = screen.getAllByRole("img", { name: /info/i });
-    expect(infoIcons).toHaveLength(1);
-    await user.hover(infoIcons[0]);
+    await user.hover(screen.getByRole("img", { name: "Prompt Cache Read Tokens info" }));
 
     expect(await screen.findByRole("link", { name: "Docs" })).toHaveAttribute(
       "href",

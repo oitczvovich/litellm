@@ -14,8 +14,14 @@ export type SessionLogSortMode = "duration" | "start_time";
 
 type SortableSessionLog = { startTime: string; endTime: string; request_duration_ms?: number };
 
-const durationMs = (row: SortableSessionLog): number =>
+export const durationMs = (row: SortableSessionLog): number =>
   row.request_duration_ms ?? Date.parse(row.endTime) - Date.parse(row.startTime);
+
+export function averageOutputTokensPerSecond(tokens: number, ms: number): number | undefined {
+  if (!Number.isFinite(tokens) || tokens <= 0) return undefined;
+  if (!Number.isFinite(ms) || ms <= 0) return undefined;
+  return (tokens * 1000) / ms;
+}
 
 export function sortSessionLogs<T extends SortableSessionLog>(rows: T[], mode: SessionLogSortMode): T[] {
   if (mode === "start_time") {

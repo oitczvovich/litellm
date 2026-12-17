@@ -34,6 +34,9 @@ import { TokenFlow } from "./TokenFlow";
 import { JsonViewer } from "./JsonViewer";
 import { RoutingDecisionCard, type RoutingDecision } from "./RoutingDecisionCard";
 import {
+  averageOutputTokensPerSecond,
+  durationMs,
+  readMetaString,
   formatData,
   checkHasMessages,
   checkHasResponse,
@@ -417,7 +420,7 @@ const RESPONSE_CACHE_DOCS_URL = "https://docs.litellm.ai/docs/proxy/caching";
 const CACHE_KEY_TOOLTIP: ParseKeys = "logs.detail.metrics.cacheKeyTooltip";
 const PROMPT_CACHE_DOCS_URL = "https://docs.litellm.ai/docs/completion/prompt_caching";
 
-function MetricLabel({ label, tooltip, docsUrl }: { label: string; tooltip: string; docsUrl: string }) {
+function MetricLabel({ label, tooltip, docsUrl }: { label: string; tooltip: string; docsUrl?: string }) {
   const { t } = useTranslation();
   return (
     <span className="inline-flex items-center gap-1">
@@ -436,10 +439,15 @@ function MetricLabel({ label, tooltip, docsUrl }: { label: string; tooltip: stri
             <Info className="size-3.5" />
           </TooltipTrigger>
           <TooltipContent>
-            {tooltip}{" "}
-            <a href={docsUrl} target="_blank" rel="noreferrer" className="underline">
-              {t("logs.detail.metrics.docs")}
-            </a>
+            {tooltip}
+            {docsUrl && (
+              <>
+                {" "}
+                <a href={docsUrl} target="_blank" rel="noreferrer" className="underline">
+                  {t("logs.detail.metrics.docs")}
+                </a>
+              </>
+            )}
           </TooltipContent>
         </Tooltip>
       </TooltipProvider>
@@ -510,6 +518,12 @@ function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: 
   const responseCacheValue = String(logEntry.cache_hit ?? "").toLowerCase();
   const responseCacheKey = logEntry.cache_key && logEntry.cache_key !== "Cache OFF" ? logEntry.cache_key : undefined;
   const isResponseCacheHit = responseCacheValue === "true";
+  const status = logEntry.status || readMetaString(metadata, "status");
+  const requestMs = durationMs(logEntry);
+  const outputRate =
+    isResponseCacheHit || isBatchCallType(logEntry.call_type) || status?.toLowerCase() === "failure"
+      ? undefined
+      : averageOutputTokensPerSecond(logEntry.completion_tokens, requestMs);
   const showResponseCache = isResponseCacheHit || responseCacheValue === "false" || responseCacheKey != null;
   const promptCacheReadTokens = Number(metadata?.additional_usage_values?.cache_read_input_tokens) || 0;
   const promptCacheCreationTokens = Number(metadata?.additional_usage_values?.cache_creation_input_tokens) || 0;
@@ -554,7 +568,7 @@ function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: 
               ${formatNumberWithCommas(logEntry.spend || 0, 8)}
             </DescriptionItem>
             <DescriptionItem label={t("logs.detail.metrics.duration")}>
-              {logEntry.request_duration_ms != null ? (logEntry.request_duration_ms / 1000).toFixed(3) : "-"}
+              {Number.isFinite(requestMs) && requestMs >= 0 ? (requestMs / 1000).toFixed(3) : "-"}
               {t("logs.detail.metrics.secondsSuffix")}
             </DescriptionItem>
             {ttftMs != null && ttftMs > 0 && (
@@ -564,6 +578,18 @@ function MetricsSection({ logEntry, metadata }: { logEntry: LogEntry; metadata: 
               </DescriptionItem>
             )}
 
+            {outputRate !== undefined && (
+              <DescriptionItem
+                label={
+                  <MetricLabel
+                    label={t("logs.detail.metrics.outputRate")}
+                    tooltip={t("logs.detail.metrics.outputRateTooltip")}
+                  />
+                }
+              >
+                {t("logs.detail.metrics.outputRateValue", { value: formatNumberWithCommas(outputRate, 2) })}
+              </DescriptionItem>
+            )}
             {showResponseCache && (
               <DescriptionItem
                 label={
